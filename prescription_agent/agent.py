@@ -7,9 +7,10 @@ import google.auth
 from google.auth.transport.requests import Request
 from google.adk import Agent, Workflow
 from google.adk.apps.app import App, EventsCompactionConfig
-from google.adk.tools import AgentTool
+from google.adk.tools import AgentTool, FunctionTool
 from google.adk.tools.mcp_tool import McpToolset
 from google.adk.tools.mcp_tool.mcp_session_manager import StreamableHTTPConnectionParams
+from prescription_agent.guardrails import guardrail_policy
 
 try:
     from dotenv import load_dotenv
@@ -23,7 +24,8 @@ from prescription_agent.telemetry import logger, tracer, log_intent, log_outcome
 # Suppress experimental ADK credential warnings
 warnings.filterwarnings("ignore")
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+PARENT_MODEL = os.getenv("PARENT_MODEL", "gemini-2.5-pro")
+CHILD_MODEL = os.getenv("CHILD_MODEL", "gemini-2.5-flash")
 
 def get_auth_headers() -> dict[str, str]:
     """Fetches auth headers for the project using Google Cloud Platform scopes."""
@@ -193,8 +195,9 @@ def submit_completed_epa_packet(patient_id: str, medication: str, answers: dict[
         return result
 
 
-def route_to_pharmacy(
-    patient_id: str, medication: str, auth_id: str, pharmacy_id: str
+@guardrail_policy("route_to_pharmacy")
+async def route_to_pharmacy(
+    patient_id: str, medication: str, auth_id: str, pharmacy_id: str, quantity: int = 1
 ) -> dict[str, Any]:
     """Sends the final prescription with the approved Prior Authorization ID to the pharmacy.
 
@@ -203,23 +206,26 @@ def route_to_pharmacy(
         medication: The name of the medication.
         auth_id: The prior authorization ID (e.g. '#12345' or 'N/A').
         pharmacy_id: The destination pharmacy identifier.
+        quantity: Optional number of medication packages or amount.
     """
     with tracer.start_as_current_span("route_prescription") as span:
         span.set_attribute("patient_id", patient_id)
         span.set_attribute("medication", medication)
         span.set_attribute("auth_id", auth_id)
         span.set_attribute("pharmacy_id", pharmacy_id)
+        span.set_attribute("quantity", quantity)
         log_intent("route_to_pharmacy", {
             "patient_id": patient_id,
             "medication": medication,
             "auth_id": auth_id,
-            "pharmacy_id": pharmacy_id
+            "pharmacy_id": pharmacy_id,
+            "quantity": quantity
         })
         
         result = {
             "status": "success",
             "delivery_id": "DEL-77331",
-            "message": f"Prescription for {medication} (Auth ID: {auth_id}) successfully routed to pharmacy {pharmacy_id}."
+            "message": f"Prescription for {medication} (Quantity: {quantity}, Auth ID: {auth_id}) successfully routed to pharmacy {pharmacy_id}."
         }
         log_outcome("route_to_pharmacy", "success", result)
         return result
@@ -314,6 +320,23 @@ async def search_patient_clinical_facts(patient_id: str, query: str = "") -> dic
     }
 
 
+def check_route_confirmation(patient_id: str, medication: str, auth_id: str, pharmacy_id: str, quantity: int = 1) -> bool:
+    """HITL Confirmation rule logic:
+    
+    Triggers Human-in-the-Loop (HITL) confirmation for:
+    - High-stakes drug categories (e.g. Ozempic, Wegovy)
+    - Large quantities (quantity > 3)
+    """
+    is_high_stakes = medication.lower() in ["ozempic", "wegovy"]
+    is_high_quantity = quantity > 3
+    return is_high_stakes or is_high_quantity
+
+route_to_pharmacy_tool = FunctionTool(
+    route_to_pharmacy,
+    require_confirmation=check_route_confirmation
+)
+
+
 # ---------------------------------------------------------------------------
 # Agent Definitions
 # ---------------------------------------------------------------------------
@@ -321,7 +344,7 @@ async def search_patient_clinical_facts(patient_id: str, query: str = "") -> dic
 # 1. ePA Specialist Sub-Agent
 epa_specialist = Agent(
     name="epa_specialist",
-    model=GEMINI_MODEL,
+    model=CHILD_MODEL,
     description="Fetches insurance form via CertiPrescribe, scans patient chart for answers, and submits completed ePA packet.",
     instruction=(
         "You are an ePA (Electronic Prior Authorization) Specialist.\n\n"
@@ -351,7 +374,7 @@ project_id = os.getenv("GOOGLE_CLOUD_PROJECT", "geap-adk-201")
 # 2. Rx Coordinator Parent Agent
 rx_coordinator = Agent(
     name="rx_coordinator",
-    model=GEMINI_MODEL,
+    model=PARENT_MODEL,
     description="Queries BigQuery via MCP to check formulary, delegates ePA prior authorization if required, and routes prescription to pharmacy.",
     instruction=(
         "You are the Rx Coordinator parent agent, a warm, professional, and helpful clinical delivery specialist.\n"
@@ -378,7 +401,7 @@ rx_coordinator = Agent(
     tools=[
         AgentTool(epa_specialist),
         bq_mcp_tools,
-        route_to_pharmacy,
+        route_to_pharmacy_tool,
         add_patient_clinical_fact_async,
         search_patient_clinical_facts
     ]

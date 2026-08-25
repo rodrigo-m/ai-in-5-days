@@ -139,3 +139,6 @@ Thumbs.db
 **/session.db
 **/session.db-journal
 **/logs/
+
+# Databases
+*.db

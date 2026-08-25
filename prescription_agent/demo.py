@@ -73,7 +73,7 @@ async def simulate_hierarchical_delegation():
             logger.info(f"[Parent: Rx Coordinator] Sub-agent returned Auth ID: {auth_id}")
             logger.info("[Parent: Rx Coordinator] Appending Auth ID to final prescription...")
             
-            delivery_result = route_to_pharmacy(
+            delivery_result = await route_to_pharmacy(
                 patient_id=patient_id,
                 medication=medication,
                 auth_id=auth_id,
@@ -81,7 +81,7 @@ async def simulate_hierarchical_delegation():
             )
         else:
             # Bypassed
-            delivery_result = route_to_pharmacy(
+            delivery_result = await route_to_pharmacy(
                 patient_id=patient_id,
                 medication=medication,
                 auth_id="N/A",
@@ -122,7 +122,7 @@ async def simulate_hierarchical_delegation():
             logger.info("[Parent: Rx Coordinator] BigQuery confirms NO Prior Auth required. Bypassing ePA Specialist sub-agent...")
             logger.info("[Parent: Rx Coordinator] Routing directly to pharmacy with default Auth ID...")
             
-            delivery_result_b = route_to_pharmacy(
+            delivery_result_b = await route_to_pharmacy(
                 patient_id=patient_id_b,
                 medication=medication_b,
                 auth_id="N/A",

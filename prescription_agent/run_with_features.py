@@ -146,6 +146,10 @@ async def run_chat_session(session_id: str, user_id: str):
         )
 
         # Run the agent asynchronously, yielding trace events
+        pending_confirmation_id = None
+        pending_confirmation_tool = None
+        pending_confirmation_args = None
+
         try:
             async for event in runner.run_async(
                 user_id=user_id,
@@ -153,6 +157,56 @@ async def run_chat_session(session_id: str, user_id: str):
                 new_message=new_message
             ):
                 print_event(event)
+
+                # Check if this event contains a request confirmation function call
+                if event.content and event.content.parts:
+                    for part in event.content.parts:
+                        if part.function_call and part.function_call.name == "adk_request_confirmation":
+                            pending_confirmation_id = part.function_call.id
+                            fc_args = part.function_call.args or {}
+                            orig_fc = fc_args.get("originalFunctionCall") or {}
+                            pending_confirmation_tool = orig_fc.get("name", "route_to_pharmacy")
+                            pending_confirmation_args = orig_fc.get("args", {})
+
+            # Handle Human-in-the-Loop if triggered
+            if pending_confirmation_id:
+                print(f"\n⚠️  [HITL Human-In-The-Loop Confirmation Required] ⚠️")
+                print(f"👉 Tool to execute: {pending_confirmation_tool}()")
+                print(f"👉 Parameters: {pending_confirmation_args}")
+                print(f"👉 Reason: Medication is high-stakes or quantity is large.")
+                
+                while True:
+                    choice = input("\n👤 [User] - Confirm/Approve this action? (yes/no): ").strip().lower()
+                    if choice in ("yes", "y", "approve", "confirm"):
+                        confirmed = True
+                        break
+                    elif choice in ("no", "n", "reject", "deny"):
+                        confirmed = False
+                        break
+                    else:
+                        print("Please answer with 'yes' or 'no'.")
+                
+                confirmation_message = types.Content(
+                    role="user",
+                    parts=[
+                        types.Part(
+                            function_response=types.FunctionResponse(
+                                name="adk_request_confirmation",
+                                id=pending_confirmation_id,
+                                response={"confirmed": confirmed, "hint": "User decision"}
+                            )
+                        )
+                    ]
+                )
+                
+                print(f"\n🔄 Sending Human-in-the-Loop decision (Confirmed = {confirmed})...")
+                async for event in runner.run_async(
+                    user_id=user_id,
+                    session_id=session_id,
+                    new_message=confirmation_message
+                ):
+                    print_event(event)
+
         except Exception as e:
             print(f"\n❌ Error during agent execution: {e}")
 
