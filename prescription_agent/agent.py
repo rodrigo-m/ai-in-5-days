@@ -16,6 +16,9 @@ try:
 except ImportError:
     pass
 
+from prescription_agent.telemetry import logger, tracer, log_intent, log_outcome
+
+
 # Suppress experimental ADK credential warnings
 warnings.filterwarnings("ignore")
 
@@ -120,16 +123,22 @@ def fetch_insurance_form_via_certiprescribe_api(patient_id: str, medication: str
         patient_id: The unique identifier of the patient.
         medication: The name of the medication requiring prior authorization.
     """
-    print(f"\n[CertiPrescribe API] Fetching ePA form for patient {patient_id} and medication {medication}...")
-    return {
-        "status": "success",
-        "form_id": "EPA-FORM-9988",
-        "required_fields": [
-            "has_tried_alternatives",
-            "clinical_diagnosis_code",
-            "is_medically_necessary"
-        ]
-    }
+    with tracer.start_as_current_span("fetch_insurance_form") as span:
+        span.set_attribute("patient_id", patient_id)
+        span.set_attribute("medication", medication)
+        log_intent("fetch_insurance_form_via_certiprescribe_api", {"patient_id": patient_id, "medication": medication})
+        
+        result = {
+            "status": "success",
+            "form_id": "EPA-FORM-9988",
+            "required_fields": [
+                "has_tried_alternatives",
+                "clinical_diagnosis_code",
+                "is_medically_necessary"
+            ]
+        }
+        log_outcome("fetch_insurance_form_via_certiprescribe_api", "success", result)
+        return result
 
 
 def scan_patient_chart_for_answers(patient_id: str, form_fields: list[str]) -> dict[str, Any]:
@@ -139,18 +148,24 @@ def scan_patient_chart_for_answers(patient_id: str, form_fields: list[str]) -> d
         patient_id: The unique identifier of the patient.
         form_fields: List of fields to extract answers for from the chart.
     """
-    print(f"\n[EHR Chart Scanner] Scanning clinical notes for patient {patient_id}...")
-    chart_data = {
-        "has_tried_alternatives": "Yes, patient tried Metformin and lifestyle modifications for 6 months without achieving HbA1c goals.",
-        "clinical_diagnosis_code": "E11.9 (Type 2 diabetes mellitus without complications)",
-        "is_medically_necessary": "Yes, required as second-line therapy for uncontrolled blood glucose levels."
-    }
-    extracted_answers = {field: chart_data.get(field, "Not found in chart") for field in form_fields}
-    return {
-        "status": "success",
-        "patient_id": patient_id,
-        "extracted_answers": extracted_answers
-    }
+    with tracer.start_as_current_span("scan_patient_chart") as span:
+        span.set_attribute("patient_id", patient_id)
+        span.set_attribute("form_fields", form_fields)
+        log_intent("scan_patient_chart_for_answers", {"patient_id": patient_id, "form_fields": form_fields})
+        
+        chart_data = {
+            "has_tried_alternatives": "Yes, patient tried Metformin and lifestyle modifications for 6 months without achieving HbA1c goals.",
+            "clinical_diagnosis_code": "E11.9 (Type 2 diabetes mellitus without complications)",
+            "is_medically_necessary": "Yes, required as second-line therapy for uncontrolled blood glucose levels."
+        }
+        extracted_answers = {field: chart_data.get(field, "Not found in chart") for field in form_fields}
+        result = {
+            "status": "success",
+            "patient_id": patient_id,
+            "extracted_answers": extracted_answers
+        }
+        log_outcome("scan_patient_chart_for_answers", "success", result)
+        return result
 
 
 def submit_completed_epa_packet(patient_id: str, medication: str, answers: dict[str, Any]) -> dict[str, Any]:
@@ -161,14 +176,20 @@ def submit_completed_epa_packet(patient_id: str, medication: str, answers: dict[
         medication: The name of the medication.
         answers: The dictionary of answered questions extracted from the patient's chart.
     """
-    print(f"\n[CertiPrescribe API] Submitting ePA packet for patient {patient_id}...")
-    return {
-        "status": "PA Approved",
-        "auth_id": "#12345",
-        "medication": medication,
-        "patient_id": patient_id,
-        "message": "Prior Authorization has been successfully processed and approved by payer."
-    }
+    with tracer.start_as_current_span("submit_epa_packet") as span:
+        span.set_attribute("patient_id", patient_id)
+        span.set_attribute("medication", medication)
+        log_intent("submit_completed_epa_packet", {"patient_id": patient_id, "medication": medication, "answers": answers})
+        
+        result = {
+            "status": "PA Approved",
+            "auth_id": "#12345",
+            "medication": medication,
+            "patient_id": patient_id,
+            "message": "Prior Authorization has been successfully processed and approved by payer."
+        }
+        log_outcome("submit_completed_epa_packet", "PA Approved", result)
+        return result
 
 
 def route_to_pharmacy(
@@ -182,12 +203,25 @@ def route_to_pharmacy(
         auth_id: The prior authorization ID (e.g. '#12345' or 'N/A').
         pharmacy_id: The destination pharmacy identifier.
     """
-    print(f"\n[CertiPrescribe API] Routing prescription to pharmacy {pharmacy_id}...")
-    return {
-        "status": "success",
-        "delivery_id": "DEL-77331",
-        "message": f"Prescription for {medication} (Auth ID: {auth_id}) successfully routed to pharmacy {pharmacy_id}."
-    }
+    with tracer.start_as_current_span("route_prescription") as span:
+        span.set_attribute("patient_id", patient_id)
+        span.set_attribute("medication", medication)
+        span.set_attribute("auth_id", auth_id)
+        span.set_attribute("pharmacy_id", pharmacy_id)
+        log_intent("route_to_pharmacy", {
+            "patient_id": patient_id,
+            "medication": medication,
+            "auth_id": auth_id,
+            "pharmacy_id": pharmacy_id
+        })
+        
+        result = {
+            "status": "success",
+            "delivery_id": "DEL-77331",
+            "message": f"Prescription for {medication} (Auth ID: {auth_id}) successfully routed to pharmacy {pharmacy_id}."
+        }
+        log_outcome("route_to_pharmacy", "success", result)
+        return result
 
 
 # ---------------------------------------------------------------------------

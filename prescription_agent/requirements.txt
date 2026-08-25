@@ -4,5 +4,8 @@ python-dotenv
 mcp
 pydantic-settings
 google-cloud-bigquery
+opentelemetry-api
+opentelemetry-sdk
+
 
 
