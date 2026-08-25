@@ -1,0 +1,7 @@
+google-adk==2.7.1
+a2a-sdk[http-server]==0.3.26
+python-dotenv
+mcp
+pydantic-settings
+
+
