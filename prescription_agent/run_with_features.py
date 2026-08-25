@@ -44,13 +44,15 @@ def print_event(event: Event):
                 print(f"\n🧠 [Thought]: {part.thought.strip()}")
 
     # 2. Print Tool Calls
-    if event.actions.function_calls:
-        for call in event.actions.function_calls:
+    func_calls = event.get_function_calls()
+    if func_calls:
+        for call in func_calls:
             print(f"🔧 [Tool Call]: {call.name}({call.args})")
 
     # 3. Print Tool Responses
-    if event.actions.function_responses:
-        for resp in event.actions.function_responses:
+    func_responses = event.get_function_responses()
+    if func_responses:
+        for resp in func_responses:
             print(f"↩️ [Tool Response]: {resp.name} -> {resp.response}")
 
     # 4. Print User-Facing Messages
