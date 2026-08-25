@@ -133,7 +133,6 @@ Thumbs.db
 
 # Environment variables
 .env
-.env.*
 
 # ADK (Agent Development Kit) Local Session / DB Cache
 .adk/
