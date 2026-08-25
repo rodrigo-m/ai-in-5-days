@@ -33,10 +33,12 @@ def get_auth_headers() -> dict[str, str]:
         auth_req = Request()
         credentials.refresh(auth_req)
 
-    return {
+    headers = {
         "Authorization": f"Bearer {credentials.token}",
-        "x-goog-user-project": project_id # Important for BigQuery jobs
     }
+    if os.getenv("USE_USER_PROJECT_HEADER") == "true" and project_id:
+        headers["x-goog-user-project"] = project_id
+    return headers
 
 # Configure BigQuery Tools via Managed MCP Server
 mcp_headers = {
